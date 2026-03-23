@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MallTrack Pro – Real Data Import + DSP Ad Retargeting</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <!-- AOS (animate on scroll) -->
+    <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet">
+    <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
+    <!-- PapaParse for CSV parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        body { background: #f3f4f6; }
+        .card { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.02); }
+        .timeline { position: relative; padding-left: 2rem; }
+        .timeline::before { content: ''; position: absolute; left: 0.75rem; top: 0; bottom: 0; width: 2px; background: #cbd5e1; }
+        .timeline-item { position: relative; margin-bottom: 1.5rem; }
+        .timeline-item::before { content: ''; position: absolute; left: -1.5rem; top: 0.25rem; width: 0.75rem; height: 0.75rem; border-radius: 50%; background: #3b82f6; border: 2px solid white; }
+        .nav-tab { cursor: pointer; transition: all 0.2s; }
+        .nav-tab.active { background-color: #2563eb; color: white; border-color: #2563eb; }
+        .nav-tab:not(.active):hover { background-color: #e2e8f0; }
+        .heatmap-canvas { background: #f9fafb; border-radius: 1rem; box-shadow: 0 1px 3px 0 rgba(0,0,0,0.1); }
+    </style>
+</head>
+<body class="font-sans antialiased">
+
+<div class="container mx-auto px-4 py-8 max-w-7xl">
+    <!-- Header -->
+    <div class="text-center mb-10" data-aos="fade-down">
+        <h1 class="text-4xl font-extrabold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">MallTrack Pro</h1>
+        <p class="text-gray-600 mt-2">Import real router data → Physical tracking → DSP ad targeting</p>
+    </div>
+
+    <!-- Mall Selector (only for sample data; import overrides) -->
+    <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex gap-3 items-center">
+            <label class="font-semibold text-gray-700">Sample Mall (for reference):</label>
+            <select id="mallSelector" class="border rounded-lg px-4 py-2 bg-white shadow-sm focus:ring-2 focus:ring-blue-500">
+                <option value="mall1">Mall of America (MN) – 1,850 visitors</option>
+                <option value="mall2">Westfield London – 1,620 visitors</option>
+                <option value="mall3">Dubai Mall – 2,100 visitors</option>
+                <option value="mall4">SM Mall of Asia – 1,920 visitors</option>
+                <option value="mall5">Toronto Eaton Centre – 1,450 visitors</option>
+                <option value="mall6">Istanbul Cevahir – 1,380 visitors</option>
+                <option value="mall7">Berjaya Times Square – 1,200 visitors</option>
+                <option value="mall8">Siam Paragon – 1,750 visitors</option>
+                <option value="mall9">Galleria Vittorio Emanuele II – 980 visitors</option>
+                <option value="mall10">Ala Moana Center – 1,630 visitors</option>
+            </select>
+            <button id="loadSampleBtn" class="bg-gray-600 hover:bg-gray-700 text-white px-3 py-2 rounded-lg transition">Load Sample Data</button>
+        </div>
+        <div class="text-sm text-gray-500">
+            <i class="fas fa-upload mr-1"></i> Use “Import Real Data” below to replace with your own captured probe data.
+        </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="flex flex-wrap gap-2 mb-8 border-b border-gray-200">
+        <button class="nav-tab px-5 py-2 rounded-t-lg font-medium transition" data-tab="dashboard">📊 Dashboard</button>
+        <button class="nav-tab px-5 py-2 rounded-t-lg font-medium transition" data-tab="journey">👥 User Journeys</button>
+        <button class="nav-tab px-5 py-2 rounded-t-lg font-medium transition" data-tab="admin">⚙️ Admin Panel</button>
+        <button class="nav-tab px-5 py-2 rounded-t-lg font-medium transition" data-tab="targeting">🎯 Online Targeting</button>
+    </div>
+
+    <!-- Dashboard Tab -->
+    <div id="dashboard" class="tab-content">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 card" data-aos="fade-up">
+                <div class="flex items-center justify-between">
+                    <div><i class="fas fa-users text-3xl text-blue-500"></i></div>
+                    <div class="text-right"><span class="text-2xl font-bold" id="totalVisitors">0</span><br><span class="text-gray-500 text-sm">Total Visitors</span></div>
+                </div>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 card" data-aos="fade-up" data-aos-delay="100">
+                <div class="flex items-center justify-between">
+                    <div><i class="fas fa-clock text-3xl text-green-500"></i></div>
+                    <div class="text-right"><span class="text-2xl font-bold" id="avgDwell">0</span><br><span class="text-gray-500 text-sm">Avg Dwell (min)</span></div>
+                </div>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 card" data-aos="fade-up" data-aos-delay="200">
+                <div class="flex items-center justify-between">
+                    <div><i class="fas fa-store text-3xl text-purple-500"></i></div>
+                    <div class="text-right"><span class="text-2xl font-bold" id="totalVisits">0</span><br><span class="text-gray-500 text-sm">Total Store Visits</span></div>
+                </div>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 card" data-aos="fade-up" data-aos-delay="300">
+                <div class="flex items-center justify-between">
+                    <div><i class="fas fa-repeat text-3xl text-orange-500"></i></div>
+                    <div class="text-right"><span class="text-2xl font-bold" id="revisitRate">0</span><br><span class="text-gray-500 text-sm">Returning Visitors (%)</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Heatmap + New/Returning Overview -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100" data-aos="fade-up">
+                <h3 class="text-lg font-semibold mb-4"><i class="fas fa-fire mr-2 text-red-500"></i>Mall Heatmap (Foot Traffic Density)</h3>
+                <canvas id="heatmapCanvas" width="500" height="400" class="heatmap-canvas w-full h-auto"></canvas>
+                <p class="text-xs text-gray-500 mt-2 text-center">Based on actual visit counts per store (dark red = high footfall).</p>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100" data-aos="fade-up" data-aos-delay="100">
+                <h3 class="text-lg font-semibold mb-4"><i class="fas fa-chart-pie mr-2 text-green-500"></i>New vs Returning Visitors</h3>
+                <canvas id="newReturnChart" height="200"></canvas>
+                <div class="mt-4 grid grid-cols-2 gap-2 text-center">
+                    <div><span class="text-2xl font-bold text-blue-600" id="newPercent">0</span><span class="text-sm">% New</span></div>
+                    <div><span class="text-2xl font-bold text-purple-600" id="returnPercent">0</span><span class="text-sm">% Returning</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100" data-aos="fade-up">
+                <h3 class="text-lg font-semibold mb-4"><i class="fas fa-chart-bar mr-2 text-blue-500"></i>Most Visited Stores</h3>
+                <canvas id="storeVisitsChart" height="250"></canvas>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100" data-aos="fade-up" data-aos-delay="100">
+                <h3 class="text-lg font-semibold mb-4"><i class="fas fa-chart-line mr-2 text-green-500"></i>Hourly Foot Traffic</h3>
+                <canvas id="trafficChart" height="250"></canvas>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100" data-aos="fade-up">
+                <h3 class="text-lg font-semibold mb-4"><i class="fas fa-ranking-star mr-2 text-yellow-500"></i>Store Rankings (by visits)</h3>
+                <div id="rankingList" class="space-y-2 max-h-64 overflow-y-auto"></div>
+            </div>
+            <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100" data-aos="fade-up" data-aos-delay="100">
+                <h3 class="text-lg font-semibold mb-4"><i class="fas fa-clock mr-2 text-indigo-500"></i>Average Dwell Time per Store (minutes)</h3>
+                <canvas id="dwellChart" height="250"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- User Journeys Tab -->
+    <div id="journey" class="tab-content hidden">
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+            <div class="mb-6 flex flex-wrap gap-4 items-center justify-between">
+                <h3 class="text-xl font-semibold">Individual Customer Journey</h3>
+                <div class="flex gap-2">
+                    <select id="userSelect" class="border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+                    <button id="refreshUserJourney" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition"><i class="fas fa-sync-alt mr-1"></i>Refresh</button>
+                </div>
+            </div>
+            <div id="journeyDetails" class="mb-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                    <div><strong>Fingerprint:</strong> <span id="selectedFingerprint">-</span></div>
+                    <div><strong>Mobile Ad ID (GAID/IDFA):</strong> <span id="selectedAdId">-</span></div>
+                    <div><strong>Interests (stores visited):</strong> <span id="selectedInterests">-</span></div>
+                    <div><strong>Total visits:</strong> <span id="selectedVisitCount">-</span></div>
+                </div>
+            </div>
+            <div id="timelineContainer" class="mt-4">
+                <h4 class="font-medium mb-3">📅 Timeline of visits (with realistic dwell times)</h4>
+                <div id="timeline" class="timeline max-h-96 overflow-y-auto"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin Panel Tab -->
+    <div id="admin" class="tab-content hidden">
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+            <h3 class="text-xl font-semibold mb-4">Create Ad Campaign</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Select Store</label>
+                    <select id="campaignStore" class="w-full border rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500">
+                        <option value="Zara">Zara</option>
+                        <option value="Nike">Nike</option>
+                        <option value="JBL">JBL</option>
+                        <option value="iPhone">iPhone (Apple Store)</option>
+                        <option value="Starbucks">Starbucks</option>
+                        <option value="Adidas">Adidas</option>
+                        <option value="Sephora">Sephora</option>
+                        <option value="H&M">H&M</option>
+                        <option value="Uniqlo">Uniqlo</option>
+                        <option value="Food Court">Food Court</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Ad Content</label>
+                    <input type="text" id="adContent" class="w-full border rounded-lg px-3 py-2" placeholder="e.g., 20% off new collection">
+                </div>
+            </div>
+            <div class="mt-6">
+                <button id="createCampaignBtn" class="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded-lg transition"><i class="fas fa-plus-circle mr-1"></i>Create Campaign</button>
+            </div>
+
+            <hr class="my-8">
+
+            <h3 class="text-xl font-semibold mb-4">Active Campaigns</h3>
+            <div id="campaignList" class="space-y-3"></div>
+
+            <hr class="my-8">
+
+            <h3 class="text-xl font-semibold mb-4">Customer Segments (based on store visits)</h3>
+            <div id="segmentList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+
+            <hr class="my-8">
+
+            <h3 class="text-xl font-semibold mb-4">🎯 Target New Visitors (by shop)</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Select Shop</label>
+                    <select id="newVisitorShopSelect" class="border rounded-lg px-3 py-2 w-full">
+                        <option value="">-- Choose Shop --</option>
+                        <option value="Zara">Zara</option>
+                        <option value="Nike">Nike</option>
+                        <option value="JBL">JBL</option>
+                        <option value="iPhone">iPhone (Apple Store)</option>
+                        <option value="Starbucks">Starbucks</option>
+                        <option value="Adidas">Adidas</option>
+                        <option value="Sephora">Sephora</option>
+                        <option value="H&M">H&M</option>
+                        <option value="Uniqlo">Uniqlo</option>
+                        <option value="Food Court">Food Court</option>
+                    </select>
+                    <button id="showNewVisitorsBtn" class="mt-3 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg transition w-full"><i class="fas fa-user-plus mr-1"></i>Show New Visitors</button>
+                </div>
+                <div id="newVisitorResult" class="bg-gray-50 p-4 rounded-lg border">
+                    <p class="text-gray-500 text-sm">Select a shop to see visitors who have never visited it before.</p>
+                </div>
+            </div>
+
+            <hr class="my-8">
+
+            <h3 class="text-xl font-semibold mb-4">📂 Import Real Router Data</h3>
+            <div class="bg-gray-50 p-4 rounded-lg border">
+                <p class="text-sm text-gray-700 mb-2">Upload a CSV file containing your captured probe data. Expected columns:</p>
+                <pre class="text-xs bg-gray-100 p-2 rounded mb-3 overflow-x-auto">fingerprint,adId,store,entryTime,exitTime,dwellSeconds,isReturning</pre>
+                <p class="text-xs text-gray-500 mb-3">Example: <code>FP1-0001,GAID-abc123,Nike,14:23,14:35,720,true</code></p>
+                <input type="file" id="csvFileInput" accept=".csv" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+                <button id="importCsvBtn" class="mt-4 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition"><i class="fas fa-upload mr-1"></i>Import and Replace Data</button>
+                <div id="importStatus" class="mt-2 text-sm text-gray-500"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Online Targeting Tab -->
+    <div id="targeting" class="tab-content hidden">
+        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+            <h3 class="text-xl font-semibold mb-4">Simulate DSP + Ad Exchange → Ad Retargeting</h3>
+            <p class="text-gray-600 mb-4">
+                In a real system, we capture the user's <strong>Mobile Ad ID (GAID/IDFA)</strong> via real‑time bidding (DSP/Ad Exchange).
+                Here, we have already simulated that capture for every visitor. Now you can select a store and send an ad to all its visitors,
+                using their Ad IDs to target them on social media or ad networks.
+            </p>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Select Store Campaign</label>
+                    <select id="targetStoreSelect" class="border rounded-lg px-3 py-2 w-full">
+                        <option value="">-- Select Store --</option>
+                    </select>
+                    <button id="showTargetedUsersBtn" class="mt-3 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition"><i class="fas fa-eye mr-1"></i>Show Targeted Users</button>
+                    <button id="sendToAllBtn" class="mt-3 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition"><i class="fas fa-bullhorn mr-1"></i>Send Ad to ALL (via DSP/Ad Exchange)</button>
+                </div>
+                <div id="targetResult" class="bg-gray-50 p-4 rounded-lg border">
+                    <p class="text-gray-500 text-sm">Select a store to see which users will see ads (based on their Ad ID).</p>
+                </div>
+            </div>
+            <hr class="my-8">
+            <h3 class="text-xl font-semibold mb-4">Ad Exposure Log (simulated DSP wins)</h3>
+            <div id="adLog" class="bg-gray-50 p-4 rounded-lg border max-h-96 overflow-y-auto">
+                <p class="text-gray-500 text-sm">No ad impressions yet. Create a campaign and send ads to see logs.</p>
+            </div>
+        </div>
+    </div>
+
+    <footer class="text-center text-gray-500 text-sm mt-12 border-t pt-6">
+        Demo for educational purposes – import real router data, simulate DSP/Ad Exchange, and retarget using Ad IDs.
+    </footer>
+</div>
+
+<script>
+    // ---------- Mall datasets (only for sample) ----------
+    const REVISIT_RATE = 0.386;
+    const STORES_LIST = ["Zara","Nike","JBL","iPhone","Starbucks","Adidas","Sephora","H&M","Uniqlo","Food Court"];
+    const MALLS = {
+        mall1: { name: "Mall of America (MN)", visitorCount: 1850, stores: STORES_LIST, shopPopularity: [0.65,0.58,0.32,0.45,0.80,0.55,0.48,0.70,0.60,0.92] },
+        mall2: { name: "Westfield London", visitorCount: 1620, stores: STORES_LIST, shopPopularity: [0.70,0.62,0.35,0.52,0.78,0.60,0.52,0.68,0.65,0.90] },
+        mall3: { name: "Dubai Mall", visitorCount: 2100, stores: STORES_LIST, shopPopularity: [0.72,0.68,0.45,0.60,0.85,0.65,0.62,0.75,0.70,0.88] },
+        mall4: { name: "SM Mall of Asia", visitorCount: 1920, stores: STORES_LIST, shopPopularity: [0.68,0.60,0.38,0.50,0.82,0.58,0.55,0.72,0.63,0.95] },
+        mall5: { name: "Toronto Eaton Centre", visitorCount: 1450, stores: STORES_LIST, shopPopularity: [0.62,0.55,0.30,0.48,0.75,0.52,0.50,0.68,0.58,0.85] },
+        mall6: { name: "Istanbul Cevahir", visitorCount: 1380, stores: STORES_LIST, shopPopularity: [0.64,0.57,0.33,0.47,0.79,0.54,0.51,0.69,0.59,0.89] },
+        mall7: { name: "Berjaya Times Square", visitorCount: 1200, stores: STORES_LIST, shopPopularity: [0.60,0.52,0.28,0.44,0.72,0.50,0.47,0.65,0.55,0.83] },
+        mall8: { name: "Siam Paragon", visitorCount: 1750, stores: STORES_LIST, shopPopularity: [0.69,0.63,0.42,0.58,0.83,0.62,0.60,0.74,0.68,0.91] },
+        mall9: { name: "Galleria Vittorio Emanuele II", visitorCount: 980, stores: STORES_LIST, shopPopularity: [0.55,0.48,0.25,0.40,0.68,0.45,0.42,0.60,0.50,0.80] },
+        mall10: { name: "Ala Moana Center", visitorCount: 1630, stores: STORES_LIST, shopPopularity: [0.67,0.59,0.36,0.51,0.81,0.56,0.53,0.71,0.62,0.93] }
+    };
+
+    let currentMallId = "mall1";
+    let currentVisitors = [];
+    let campaigns = [];
+    let adImpressions = [];
+
+    // Helper to generate sample data (used when no imported data exists)
+    function generateAdId() {
+        const prefix = Math.random() < 0.6 ? "GAID-" : "IDFA-";
+        const chars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        let id = "";
+        for (let i = 0; i < 16; i++) id += chars[Math.floor(Math.random() * chars.length)];
+        return prefix + id;
+    }
+
+    function getDwellForStore(store) {
+        const ranges = {
+            "Zara": [180, 720], "Nike": [210, 750], "JBL": [120, 420], "iPhone": [180, 600],
+            "Starbucks": [120, 540], "Adidas": [210, 720], "Sephora": [300, 960],
+            "H&M": [180, 660], "Uniqlo": [180, 660], "Food Court": [600, 1680]
+        };
+        const [minSec, maxSec] = ranges[store] || [60, 300];
+        return Math.floor(Math.random() * (maxSec - minSec + 1) + minSec);
+    }
+
+    function weightedRandom(weights) {
+        let total = weights.reduce((a,b) => a + b, 0);
+        let rand = Math.random() * total;
+        let sum = 0;
+        for (let i=0; i<weights.length; i++) {
+            sum += weights[i];
+            if (rand < sum) return i;
+        }
+        return weights.length-1;
+    }
+
+    function generateVisitorsForMall(mallId) {
+        const mall = MALLS[mallId];
+        const visitorCount = mall.visitorCount;
+        const stores = mall.stores;
+        const popularity = mall.shopPopularity;
+        const visitorsList = [];
+        for (let i = 1; i <= visitorCount; i++) {
+            const fingerprint = `FP${mallId.slice(-1)}-${i.toString().padStart(4,'0')}`;
+            const adId = generateAdId();
+            const isReturning = Math.random() < REVISIT_RATE;
+            let numVisits = isReturning ? Math.floor(Math.random() * 4) + 2 : Math.floor(Math.random() * 3) + 1;
+            const visitedStores = [];
+            const visits = [];
+            for (let v = 0; v < numVisits; v++) {
+                let storeIdx = weightedRandom(popularity);
+                let store = stores[storeIdx];
+                while (visitedStores.includes(store) && visitedStores.length < stores.length) {
+                    storeIdx = weightedRandom(popularity);
+                    store = stores[storeIdx];
+                }
+                visitedStores.push(store);
+                const dwellSeconds = getDwellForStore(store);
+                const entryHour = Math.floor(Math.random() * (21-10) + 10);
+                const entryMinute = Math.floor(Math.random() * 60);
+                const entryTime = `${entryHour.toString().padStart(2,'0')}:${entryMinute.toString().padStart(2,'0')}`;
+                let totalMinutes = entryHour * 60 + entryMinute + Math.floor(dwellSeconds / 60);
+                const exitHour = Math.floor(totalMinutes / 60) % 24;
+                const exitMinute = totalMinutes % 60;
+                const exitTime = `${exitHour.toString().padStart(2,'0')}:${exitMinute.toString().padStart(2,'0')}`;
+                visits.push({ store, entryTime, exitTime, dwellSeconds });
+            }
+            visits.sort((a,b) => a.entryTime.localeCompare(b.entryTime));
+            visitorsList.push({ fingerprint, adId, visits, interests: visitedStores, isReturning });
+        }
+        return visitorsList;
+    }
+
+    // Data storage (localStorage per mall)
+    function loadMallData(mallId) {
+        const storedVisitors = localStorage.getItem(`mall_visitors_${mallId}`);
+        const storedCampaigns = localStorage.getItem(`mall_campaigns_${mallId}`);
+        const storedImpressions = localStorage.getItem(`mall_ad_impressions_${mallId}`);
+        if (storedVisitors) {
+            currentVisitors = JSON.parse(storedVisitors);
+            campaigns = storedCampaigns ? JSON.parse(storedCampaigns) : [];
+            adImpressions = storedImpressions ? JSON.parse(storedImpressions) : [];
+        } else {
+            currentVisitors = generateVisitorsForMall(mallId);
+            campaigns = [];
+            adImpressions = [];
+            saveMallData(mallId);
+        }
+    }
+
+    function saveMallData(mallId) {
+        localStorage.setItem(`mall_visitors_${mallId}`, JSON.stringify(currentVisitors));
+        localStorage.setItem(`mall_campaigns_${mallId}`, JSON.stringify(campaigns));
+        localStorage.setItem(`mall_ad_impressions_${mallId}`, JSON.stringify(adImpressions));
+    }
+
+    // Analytics functions (unchanged)
+    function getStoreVisitCounts() {
+        const counts = {};
+        STORES_LIST.forEach(s => counts[s] = 0);
+        currentVisitors.forEach(v => {
+            v.visits.forEach(visit => { counts[visit.store]++; });
+        });
+        return counts;
+    }
+
+    function getStoreDwellAvg() {
+        const totalDwell = {}, visitCount = {};
+        STORES_LIST.forEach(s => { totalDwell[s]=0; visitCount[s]=0; });
+        currentVisitors.forEach(v => {
+            v.visits.forEach(visit => {
+                totalDwell[visit.store] += visit.dwellSeconds;
+                visitCount[visit.store]++;
+            });
+        });
+        const avg = {};
+        STORES_LIST.forEach(s => {
+            avg[s] = visitCount[s] ? Math.round(totalDwell[s] / visitCount[s] / 60) : 0;
+        });
+        return avg;
+    }
+
+    function getFootTrafficByHour() {
+        const hourCounts = Array(24).fill(0);
+        currentVisitors.forEach(v => {
+            v.visits.forEach(visit => {
+                const hour = parseInt(visit.entryTime.split(':')[0]);
+                if (hour >= 10 && hour <= 21) hourCounts[hour]++;
+            });
+        });
+        return hourCounts;
+    }
+
+    function getReturningVisitorPercent() {
+        const returning = currentVisitors.filter(v => v.isReturning).length;
+        return Math.round((returning / currentVisitors.length) * 100);
+    }
+
+    function getTotalVisits() {
+        return currentVisitors.reduce((sum, v) => sum + v.visits.length, 0);
+    }
+
+    function getAvgDwell() {
+        let total = 0, count = 0;
+        currentVisitors.forEach(v => {
+            v.visits.forEach(visit => { total += visit.dwellSeconds; count++; });
+        });
+        return count ? Math.round(total / count / 60) : 0;
+    }
+
+    function getNewReturnPercent() {
+        const returning = currentVisitors.filter(v => v.isReturning).length;
+        const newPct = Math.round(((currentVisitors.length - returning) / currentVisitors.length) * 100);
+        return { new: newPct, returning: 100 - newPct };
+    }
+
+    function drawHeatmap() {
+        const canvas = document.getElementById('heatmapCanvas');
+        const ctx = canvas.getContext('2d');
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        canvas.width = w;
+        canvas.height = h;
+        const cellW = w/5, cellH = h/5;
+        const storeCounts = getStoreVisitCounts();
+        const maxCount = Math.max(...Object.values(storeCounts));
+        const zoneIntensity = [
+            [0.4,0.5,0.6,0.5,0.4],
+            [0.5,0.7,0.8,0.7,0.5],
+            [0.6,0.8,1.0,0.8,0.6],
+            [0.5,0.7,0.8,0.7,0.5],
+            [0.4,0.5,0.6,0.5,0.4]
+        ];
+        for (let i=0; i<5; i++) {
+            for (let j=0; j<5; j++) {
+                let intensity = zoneIntensity[i][j] * (storeCounts['Food Court'] / maxCount);
+                intensity = Math.min(intensity, 1);
+                let r = 255, g = 255 - Math.floor(intensity * 200);
+                ctx.fillStyle = `rgba(255, ${g}, ${g}, 0.8)`;
+                ctx.fillRect(j*cellW, i*cellH, cellW, cellH);
+                ctx.strokeStyle = '#ddd';
+                ctx.strokeRect(j*cellW, i*cellH, cellW, cellH);
+            }
+        }
+    }
+
+    let storeVisitsChart, trafficChart, dwellChart, newReturnChart;
+
+    function updateAllCharts() {
+        const storeCounts = getStoreVisitCounts();
+        const storeNames = STORES_LIST;
+        const countsData = storeNames.map(s => storeCounts[s]);
+
+        if (storeVisitsChart) storeVisitsChart.destroy();
+        const ctx1 = document.getElementById('storeVisitsChart').getContext('2d');
+        storeVisitsChart = new Chart(ctx1, {
+            type: 'bar',
+            data: { labels: storeNames, datasets: [{ label: 'Visits', data: countsData, backgroundColor: '#3b82f6' }] },
+            options: { responsive: true, maintainAspectRatio: true }
+        });
+
+        const traffic = getFootTrafficByHour();
+        const hours = Array.from({length: 12}, (_,i) => `${i+10}:00`);
+        if (trafficChart) trafficChart.destroy();
+        const ctx2 = document.getElementById('trafficChart').getContext('2d');
+        trafficChart = new Chart(ctx2, {
+            type: 'line',
+            data: { labels: hours, datasets: [{ label: 'Entries', data: traffic.slice(10,22), borderColor: '#22c55e', fill: false }] },
+            options: { responsive: true }
+        });
+
+        const dwellAvg = getStoreDwellAvg();
+        const dwellData = storeNames.map(s => dwellAvg[s]);
+        if (dwellChart) dwellChart.destroy();
+        const ctx3 = document.getElementById('dwellChart').getContext('2d');
+        dwellChart = new Chart(ctx3, {
+            type: 'bar',
+            data: { labels: storeNames, datasets: [{ label: 'Avg dwell (min)', data: dwellData, backgroundColor: '#8b5cf6' }] },
+            options: { responsive: true }
+        });
+
+        const newReturn = getNewReturnPercent();
+        if (newReturnChart) newReturnChart.destroy();
+        const ctx4 = document.getElementById('newReturnChart').getContext('2d');
+        newReturnChart = new Chart(ctx4, {
+            type: 'doughnut',
+            data: { labels: ['New Visitors', 'Returning Visitors'], datasets: [{ data: [newReturn.new, newReturn.returning], backgroundColor: ['#3b82f6', '#a855f7'] }] },
+            options: { responsive: true, plugins: { legend: { position: 'bottom' } } }
+        });
+        document.getElementById('newPercent').innerText = newReturn.new;
+        document.getElementById('returnPercent').innerText = newReturn.returning;
+
+        const ranking = storeNames.map(s => ({ store: s, count: storeCounts[s] })).sort((a,b) => b.count - a.count);
+        const rankDiv = document.getElementById('rankingList');
+        rankDiv.innerHTML = ranking.map((r, idx) => `<div class="flex justify-between items-center border-b pb-2"><span>${idx+1}. ${r.store}</span><span class="font-semibold">${r.count} visits</span></div>`).join('');
+
+        drawHeatmap();
+    }
+
+    function updateDashboardNumbers() {
+        document.getElementById('totalVisitors').innerText = currentVisitors.length;
+        document.getElementById('totalVisits').innerText = getTotalVisits();
+        document.getElementById('avgDwell').innerText = getAvgDwell();
+        document.getElementById('revisitRate').innerText = getReturningVisitorPercent();
+    }
+
+    function populateUserSelect() {
+        const select = document.getElementById('userSelect');
+        select.innerHTML = '<option value="">-- Select User --</option>' + currentVisitors.map((v,i) => `<option value="${i}">${v.fingerprint} (${v.visits.length} visits)</option>`).join('');
+    }
+
+    function showUserJourney(index) {
+        if (index === '' || index === undefined) return;
+        const user = currentVisitors[index];
+        document.getElementById('selectedFingerprint').innerText = user.fingerprint;
+        document.getElementById('selectedAdId').innerText = user.adId;
+        document.getElementById('selectedInterests').innerText = user.interests.join(', ') || 'None';
+        document.getElementById('selectedVisitCount').innerText = user.visits.length;
+        const timelineDiv = document.getElementById('timeline');
+        timelineDiv.innerHTML = user.visits.map(visit => `
+            <div class="timeline-item">
+                <div class="bg-gray-50 p-3 rounded-lg">
+                    <div class="font-semibold">${visit.store}</div>
+                    <div class="text-sm text-gray-600">⏱️ ${visit.entryTime} → ${visit.exitTime} (${Math.round(visit.dwellSeconds/60)} min)</div>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function updateAdmin() {
+        const campaignsDiv = document.getElementById('campaignList');
+        campaignsDiv.innerHTML = campaigns.map((camp, idx) => `
+            <div class="border rounded-lg p-3 flex justify-between items-center">
+                <div><span class="font-semibold">${camp.store}</span>: ${camp.content}</div>
+                <button onclick="deleteCampaign(${idx})" class="text-red-500 hover:text-red-700"><i class="fas fa-trash-alt"></i></button>
+            </div>
+        `).join('') || '<p class="text-gray-500">No active campaigns.</p>';
+
+        const storeGroups = {};
+        STORES_LIST.forEach(s => storeGroups[s] = []);
+        currentVisitors.forEach((v, idx) => {
+            v.interests.forEach(store => { if (!storeGroups[store].includes(idx)) storeGroups[store].push(idx); });
+        });
+        const segmentsDiv = document.getElementById('segmentList');
+        segmentsDiv.innerHTML = STORES_LIST.map(store => `
+            <div class="bg-gray-50 p-3 rounded-lg border">
+                <div class="font-semibold text-lg">${store}</div>
+                <div class="text-sm text-gray-600">${storeGroups[store].length} visitors</div>
+                <button onclick="viewSegment('${store}')" class="mt-2 text-blue-500 text-sm">View Users</button>
+            </div>
+        `).join('');
+    }
+
+    window.viewSegment = function(store) {
+        const users = currentVisitors.filter(v => v.interests.includes(store));
+        alert(`Users who visited ${store}:\n${users.map(u => `${u.fingerprint} (Ad ID: ${u.adId})`).join('\n')}`);
+    };
+
+    window.deleteCampaign = function(idx) {
+        campaigns.splice(idx, 1);
+        saveMallData(currentMallId);
+        updateAdmin();
+        updateTargetStoreSelect();
+    };
+
+    function updateTargetStoreSelect() {
+        const select = document.getElementById('targetStoreSelect');
+        select.innerHTML = '<option value="">-- Select Store --</option>' + STORES_LIST.map(s => `<option value="${s}">${s}</option>`).join('');
+    }
+
+    function showTargetedUsers() {
+        const store = document.getElementById('targetStoreSelect').value;
+        const resultDiv = document.getElementById('targetResult');
+        if (!store) { resultDiv.innerHTML = '<p class="text-gray-500">Select a store to see targeted users.</p>'; return; }
+        const eligible = currentVisitors.filter(v => v.interests.includes(store));
+        resultDiv.innerHTML = `
+            <p class="font-semibold mb-2">Users who visited ${store} (their Ad IDs are captured):</p>
+            <ul class="list-disc list-inside text-sm max-h-48 overflow-y-auto">
+                ${eligible.map(u => `<li>${u.fingerprint} | Ad ID: ${u.adId} | Visits: ${u.visits.length}</li>`).join('')}
+            </ul>
+            <button onclick="sendAdToStore('${store}')" class="mt-3 bg-green-500 hover:bg-green-600 text-white px-3 py-1 rounded text-sm">Send Ad to All via DSP/Ad Exchange</button>
+        `;
+    }
+
+    window.sendAdToStore = function(store) {
+        const campaign = campaigns.find(c => c.store === store);
+        if (!campaign) { alert(`No active campaign for ${store}. Create one in Admin Panel first.`); return; }
+        const eligible = currentVisitors.filter(v => v.interests.includes(store));
+        const now = new Date().toLocaleTimeString();
+        eligible.forEach(user => {
+            adImpressions.push({
+                timestamp: now,
+                store,
+                fingerprint: user.fingerprint,
+                adId: user.adId,
+                adContent: campaign.content,
+                method: "DSP/Ad Exchange (real‑time bidding)"
+            });
+        });
+        saveMallData(currentMallId);
+        updateAdLog();
+        alert(`Ad "${campaign.content}" sent to ${eligible.length} users via DSP/Ad Exchange using their Ad IDs.`);
+    };
+
+    function showNewVisitors() {
+        const shop = document.getElementById('newVisitorShopSelect').value;
+        const resultDiv = document.getElementById('newVisitorResult');
+        if (!shop) { resultDiv.innerHTML = '<p class="text-gray-500">Select a shop to see new visitors.</p>'; return; }
+        const newVisitors = currentVisitors.filter(v => !v.interests.includes(shop));
+        resultDiv.innerHTML = `
+            <p class="font-semibold mb-2">New visitors (never visited ${shop}): ${newVisitors.length}</p>
+            <ul class="list-disc list-inside text-sm max-h-48 overflow-y-auto">
+                ${newVisitors.map(u => `<li>${u.fingerprint} | Ad ID: ${u.adId}</li>`).join('')}
+            </ul>
+            <button onclick="sendAdToNewVisitors('${shop}')" class="mt-3 bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm">Create Campaign & Send to New Visitors</button>
+        `;
+    }
+
+    window.sendAdToNewVisitors = function(shop) {
+        const content = prompt(`Enter ad content for ${shop} (targeting new visitors):`);
+        if (content) {
+            campaigns.push({ store: shop, content, createdAt: new Date().toISOString() });
+            saveMallData(currentMallId);
+            updateAdmin();
+
+            const newVisitors = currentVisitors.filter(v => !v.interests.includes(shop));
+            const now = new Date().toLocaleTimeString();
+            newVisitors.forEach(user => {
+                adImpressions.push({
+                    timestamp: now,
+                    store: shop,
+                    fingerprint: user.fingerprint,
+                    adId: user.adId,
+                    adContent: content,
+                    method: "DSP/Ad Exchange (new visitor campaign)"
+                });
+            });
+            saveMallData(currentMallId);
+            updateAdLog();
+            alert(`Ad "${content}" sent to ${newVisitors.length} new visitors via their Ad IDs.`);
+        }
+    };
+
+    function updateAdLog() {
+        const logDiv = document.getElementById('adLog');
+        if (adImpressions.length === 0) { logDiv.innerHTML = '<p class="text-gray-500">No ad impressions yet. Create a campaign and send ads to see logs.</p>'; return; }
+        logDiv.innerHTML = adImpressions.slice().reverse().map(imp => `
+            <div class="border-b py-2 text-sm">
+                <span class="font-mono">${imp.timestamp}</span> – <strong>${imp.store}</strong> to ${imp.fingerprint} (Ad ID: ${imp.adId}): “${imp.adContent}”<br>
+                <span class="text-gray-500 text-xs">${imp.method}</span>
+            </div>
+        `).join('');
+    }
+
+    // CSV import handler
+    function importCSVData(csvData) {
+        const parsed = Papa.parse(csvData, { header: true, skipEmptyLines: true });
+        if (parsed.errors.length) {
+            document.getElementById('importStatus').innerHTML = '<span class="text-red-500">Error parsing CSV: ' + parsed.errors[0].message + '</span>';
+            return;
+        }
+        const rows = parsed.data;
+        if (!rows.length) {
+            document.getElementById('importStatus').innerHTML = '<span class="text-red-500">CSV is empty</span>';
+            return;
+        }
+        // Expected columns: fingerprint, adId, store, entryTime, exitTime, dwellSeconds, isReturning
+        const visitorsMap = new Map(); // fingerprint -> visitor object
+        for (const row of rows) {
+            const fp = row.fingerprint;
+            if (!fp) continue;
+            if (!visitorsMap.has(fp)) {
+                visitorsMap.set(fp, {
+                    fingerprint: fp,
+                    adId: row.adId || generateAdId(),
+                    visits: [],
+                    interests: [],
+                    isReturning: row.isReturning === 'true' || row.isReturning === 'TRUE' || row.isReturning === '1'
+                });
+            }
+            const visitor = visitorsMap.get(fp);
+            const store = row.store;
+            if (!store) continue;
+            const entryTime = row.entryTime;
+            const exitTime = row.exitTime;
+            const dwellSeconds = parseInt(row.dwellSeconds);
+            if (!entryTime || !exitTime || isNaN(dwellSeconds)) continue;
+            visitor.visits.push({ store, entryTime, exitTime, dwellSeconds });
+            if (!visitor.interests.includes(store)) visitor.interests.push(store);
+        }
+        // Sort visits for each visitor by entryTime
+        for (const visitor of visitorsMap.values()) {
+            visitor.visits.sort((a,b) => a.entryTime.localeCompare(b.entryTime));
+        }
+        const newVisitors = Array.from(visitorsMap.values());
+        if (newVisitors.length === 0) {
+            document.getElementById('importStatus').innerHTML = '<span class="text-red-500">No valid visitor records found</span>';
+            return;
+        }
+        currentVisitors = newVisitors;
+        // Optionally, we can store this data under a special mall ID (e.g., "imported")
+        // For now, we'll replace the current mall's data and save.
+        localStorage.setItem(`mall_visitors_${currentMallId}`, JSON.stringify(currentVisitors));
+        // Keep campaigns and adImpressions (they are per‑mall anyway)
+        saveMallData(currentMallId);
+        // Refresh UI
+        updateDashboardNumbers();
+        updateAllCharts();
+        updateAdmin();
+        updateTargetStoreSelect();
+        updateAdLog();
+        populateUserSelect();
+        document.getElementById('importStatus').innerHTML = `<span class="text-green-600">Imported ${currentVisitors.length} visitors successfully!</span>`;
+    }
+
+    // Sample data loader (back to original synthetic data)
+    function loadSampleData() {
+        currentVisitors = generateVisitorsForMall(currentMallId);
+        campaigns = [];
+        adImpressions = [];
+        saveMallData(currentMallId);
+        updateDashboardNumbers();
+        updateAllCharts();
+        updateAdmin();
+        updateTargetStoreSelect();
+        updateAdLog();
+        populateUserSelect();
+        document.getElementById('importStatus').innerHTML = '<span class="text-gray-500">Loaded sample data for this mall.</span>';
+    }
+
+    // Event listeners
+    document.getElementById('loadSampleBtn').addEventListener('click', loadSampleData);
+    document.getElementById('importCsvBtn').addEventListener('click', () => {
+        const fileInput = document.getElementById('csvFileInput');
+        if (!fileInput.files.length) {
+            document.getElementById('importStatus').innerHTML = '<span class="text-red-500">Please select a CSV file first.</span>';
+            return;
+        }
+        const file = fileInput.files[0];
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            importCSVData(e.target.result);
+        };
+        reader.onerror = () => {
+            document.getElementById('importStatus').innerHTML = '<span class="text-red-500">Error reading file.</span>';
+        };
+        reader.readAsText(file);
+    });
+
+    function switchMall(mallId) {
+        currentMallId = mallId;
+        loadMallData(mallId);
+        updateDashboardNumbers();
+        updateAllCharts();
+        updateAdmin();
+        updateTargetStoreSelect();
+        updateAdLog();
+        populateUserSelect();
+        if (document.getElementById('userSelect').value) showUserJourney(document.getElementById('userSelect').value);
+        document.getElementById('importStatus').innerHTML = '';
+    }
+
+    // Tab switching (unchanged)
+    function switchTab(tabId) {
+        document.querySelectorAll('.tab-content').forEach(tab => tab.classList.add('hidden'));
+        document.getElementById(tabId).classList.remove('hidden');
+        document.querySelectorAll('.nav-tab').forEach(btn => btn.classList.remove('active', 'bg-blue-600', 'text-white'));
+        const activeBtn = Array.from(document.querySelectorAll('.nav-tab')).find(btn => btn.dataset.tab === tabId);
+        if (activeBtn) activeBtn.classList.add('active', 'bg-blue-600', 'text-white');
+        if (tabId === 'dashboard') { updateDashboardNumbers(); updateAllCharts(); }
+        if (tabId === 'journey') populateUserSelect();
+        if (tabId === 'admin') updateAdmin();
+        if (tabId === 'targeting') updateAdLog();
+    }
+
+    document.getElementById('mallSelector').addEventListener('change', (e) => switchMall(e.target.value));
+    document.getElementById('refreshUserJourney').addEventListener('click', () => {
+        const idx = document.getElementById('userSelect').value;
+        if (idx !== '') showUserJourney(parseInt(idx));
+    });
+    document.getElementById('createCampaignBtn').addEventListener('click', () => {
+        const store = document.getElementById('campaignStore').value;
+        const content = document.getElementById('adContent').value.trim();
+        if (!content) { alert('Please enter ad content'); return; }
+        campaigns.push({ store, content, createdAt: new Date().toISOString() });
+        saveMallData(currentMallId);
+        updateAdmin();
+        document.getElementById('adContent').value = '';
+        alert('Campaign created!');
+    });
+    document.getElementById('showTargetedUsersBtn').addEventListener('click', showTargetedUsers);
+    document.getElementById('sendToAllBtn').addEventListener('click', () => {
+        const store = document.getElementById('targetStoreSelect').value;
+        if (!store) { alert('Select a store first'); return; }
+        sendAdToStore(store);
+    });
+    document.getElementById('showNewVisitorsBtn').addEventListener('click', showNewVisitors);
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Initialize
+    switchMall('mall1');
+    switchTab('dashboard');
+    AOS.init({ duration: 800, once: true });
+</script>
+</body>
+</html>
